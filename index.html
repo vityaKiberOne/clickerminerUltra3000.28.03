@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Майнинг Ферма</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: sans-serif;
+            background: #111;
+            color: #fff;
+        }
+
+        #user-name {
+            text-align: center;
+            padding: 15px;
+            color: #ffeb3b;
+        }
+
+        .container {
+            padding: 15px;
+            min-height: 100vh;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .balance {
+            font-size: 36px;
+            color: #ffeb3b;
+            text-align: center;
+        }
+
+        .click-btn {
+            width: 200px;
+            height: 200px;
+            display: block;
+            margin: 30px auto;
+            border-radius: 50%;
+            font-size: 70px;
+            background: #ffeb3b;
+            border: 4px solid #000;
+        }
+
+        .shop-grid {
+            display: grid;
+            grid-template-columns: repeat(2,1fr);
+            gap: 10px;
+        }
+
+        .card {
+            border: 2px solid #ffeb3b;
+            padding: 10px;
+            border-radius: 10px;
+        }
+
+        .booster {
+            border-color: red;
+        }
+
+        button {
+            width: 100%;
+            padding: 8px;
+            margin-top: 5px;
+            background: #ffeb3b;
+            border: none;
+        }
+
+        button:disabled {
+            background: gray;
+        }
+
+        .tabs {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            display: flex;
+        }
+
+        .tabs button {
+            flex: 1;
+            padding: 10px;
+            background: #222;
+            color: #ffeb3b;
+        }
+
+        .active {
+            background: #ffeb3b !important;
+            color: #000 !important;
+        }
+    </style>
+</head>
+<body>
+
+<h3 id="user-name">...</h3>
+
+<div class="container">
+
+    <div id="farm-tab" class="tab-content">
+        <div class="balance" id="balance">0</div>
+        <div style="text-align:center">Клик: <span id="clickPower">1</span></div>
+        <div style="text-align:center">Доход: <span id="income">0</span>/сек</div>
+        <div style="text-align:center">Множитель: x<span id="multi">1</span></div>
+
+        <button class="click-btn" onclick="clickFarm()">⛏️</button>
+    </div>
+
+    <div id="shop-tab" class="tab-content">
+        <div class="shop-grid" id="shop"></div>
+    </div>
+
+    <div id="boost-tab" class="tab-content">
+        <div class="shop-grid" id="boost"></div>
+    </div>
+
+</div>
+
+<div class="tabs">
+    <button onclick="openTab('farm-tab')" class="active">🎮</button>
+    <button onclick="openTab('shop-tab')">🛒</button>
+    <button onclick="openTab('boost-tab')">⚡</button>
+</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.expand();
+document.getElementById('user-name').innerText =
+    "Привет, " + (tg.initDataUnsafe?.user?.first_name || "Гость");
+
+const CARDS = [
+    {id:1,name:"1050",price:100,income:1,click:1},
+    {id:2,name:"1060",price:300,income:3,click:3},
+    {id:3,name:"1660",price:800,income:8,click:8},
+    {id:4,name:"2060",price:2000,income:20,click:20},
+    {id:5,name:"3060",price:5000,income:55,click:50},
+    {id:6,name:"3080",price:15000,income:170,click:150},
+    {id:7,name:"4080",price:40000,income:450,click:500},
+    {id:8,name:"4090",price:100000,income:1200,click:2000}
+];
+
+const BOOST = [
+    {id:101,name:"x1.1",price:1000,m:1.1},
+    {id:102,name:"x1.2",price:3000,m:1.2},
+    {id:103,name:"x1.5",price:10000,m:1.5},
+    {id:104,name:"x2",price:30000,m:2},
+    {id:105,name:"x3",price:100000,m:3},
+    {id:106,name:"x5",price:500000,m:5},
+    {id:107,name:"x10",price:2000000,m:10},
+    {id:108,name:"x25",price:10000000,m:25}
+];
+
+let state = JSON.parse(localStorage.getItem("game")) || {
+    balance:0,
+    cards:{},
+    boost:{}
+};
+
+function save(){
+    localStorage.setItem("game", JSON.stringify(state));
+}
+
+function getPrice(item, type){
+    let count = type === "card"
+        ? (state.cards[item.id] || 0)
+        : (state.boost[item.id] || 0);
+
+    return Math.floor(item.price * Math.pow(1.5, count));
+}
+
+function getMultiplier(){
+    let m = 1;
+    for(let id in state.boost){
+        let b = BOOST.find(x=>x.id==id);
+        m += (b.m - 1) * state.boost[id];
+    }
+    return m;
+}
+
+function getIncome(){
+    let sum = 0;
+    for(let id in state.cards){
+        let c = CARDS.find(x=>x.id==id);
+        sum += c.income * state.cards[id];
+    }
+    return sum * getMultiplier();
+}
+
+function getClick(){
+    let sum = 1;
+    for(let id in state.cards){
+        let c = CARDS.find(x=>x.id==id);
+        sum += c.click * state.cards[id];
+    }
+    return sum * getMultiplier();
+}
+
+function buyCard(id){
+    let c = CARDS.find(x=>x.id==id);
+    let price = getPrice(c,"card");
+    if(state.balance>=price){
+        state.balance -= price;
+        state.cards[id] = (state.cards[id]||0)+1;
+        save(); update();
+    }
+}
+
+function buyBoost(id){
+    let b = BOOST.find(x=>x.id==id);
+    let price = getPrice(b,"boost");
+    if(state.balance>=price){
+        state.balance -= price;
+        state.boost[id] = (state.boost[id]||0)+1;
+        save(); update();
+    }
+}
+
+function clickFarm(){
+    state.balance += getClick();
+    save(); update();
+}
+
+function openTab(id){
+    document.querySelectorAll('.tab-content').forEach(x=>x.style.display="none");
+    document.getElementById(id).style.display="block";
+}
+
+function render(){
+    let shop = document.getElementById("shop");
+    shop.innerHTML="";
+
+    CARDS.forEach(c=>{
+        let price = getPrice(c,"card");
+        let el = document.createElement("div");
+        el.className="card";
+        el.innerHTML =
+            c.name+"<br>+"+c.income+"/сек<br>+"+c.click+" клик"+
+            "<button onclick='buyCard("+c.id+")' "+(state.balance<price?"disabled":"")+">"+price+"</button>";
+        shop.appendChild(el);
+    });
+
+    let boost = document.getElementById("boost");
+    boost.innerHTML="";
+
+    BOOST.forEach(b=>{
+        let price = getPrice(b,"boost");
+        let el = document.createElement("div");
+        el.className="card booster";
+        el.innerHTML =
+            b.name+
+            "<button onclick='buyBoost("+b.id+")' "+(state.balance<price?"disabled":"")+">"+price+"</button>";
+        boost.appendChild(el);
+    });
+}
+
+function update(){
+    document.getElementById("balance").innerText = Math.floor(state.balance);
+    document.getElementById("income").innerText = Math.floor(getIncome());
+    document.getElementById("clickPower").innerText = Math.floor(getClick());
+    document.getElementById("multi").innerText = getMultiplier().toFixed(1);
+    render();
+}
+
+setInterval(()=>{
+    state.balance += getIncome();
+    save();
+    update();
+},1000);
+
+update();
+openTab("farm-tab");
+</script>
+
+</body>
+</html>
